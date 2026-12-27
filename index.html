@@ -729,14 +729,31 @@
   function renderFeed(){
     var f = $("feed"); f.textContent="";
     if(!acts.filter(function(a){ return a.listId===activeList; }).length){ var e=document.createElement("div"); e.className="empty"; e.textContent="还没有动态"; f.appendChild(e); return; }
-    acts.filter(function(a){ return a.listId===activeList; }).forEach(function(a){
+    var mine = acts.filter(function(a){ return a.listId===activeList; });
+    var hd = document.createElement("div"); hd.style.cssText = "justify-content:flex-end";
+    var ca = document.createElement("button"); ca.type = "button"; ca.className = "tagbtn"; ca.textContent = "清空动态";
+    ca.addEventListener("click", function(){
+      showModal("清空这份清单的全部最近动态?两个人的页面上都会消失,任务本身不受影响。", [
+        {cls:"ok", label:"清空", fn:function(){ hideModal(); mine.forEach(function(a){ delActivity(a); }); }},
+        {cls:"no", label:"取消", fn:hideModal}
+      ]);
+    });
+    hd.appendChild(ca); f.appendChild(hd);
+    mine.forEach(function(a){
       var row = document.createElement("div");
       var l = document.createElement("span");
       var verb = a.type==="add" ? "添加了" : a.type==="done" ? "完成了" : a.type==="undone" ? "重新打开了" : a.type==="claim" ? "认领了" : a.type==="checkin" ? "今天打卡了" : "删除了";
       l.textContent = nameOf(a.by) + verb + "「" + a.text + "」";
       var t = document.createElement("span"); t.className="t"; t.textContent=fmtAgo(a.at);
-      row.appendChild(l); row.appendChild(t); f.appendChild(row);
+      var x = document.createElement("button"); x.type = "button"; x.className = "tagbtn"; x.textContent = "✕"; x.title = "删除这条动态"; x.style.marginLeft = "6px";
+      x.addEventListener("click", function(){ delActivity(a); });
+      var rt = document.createElement("span"); rt.style.cssText = "flex:none;white-space:nowrap"; rt.appendChild(t); rt.appendChild(x);
+      row.appendChild(l); row.appendChild(rt); f.appendChild(row);
     });
+  }
+  function delActivity(a){
+    acts = acts.filter(function(z){ return z!==a && z.id!==a.id; }); renderFeed();
+    if(actCol && a.id) actCol.doc(a.id).delete().catch(fail);
   }
 
   function renderPolls(){
@@ -830,9 +847,9 @@
   function rec(t){ return {text:t.text, done:t.done, createdAt:t.createdAt, createdBy:t.createdBy, doneBy:t.doneBy, doneAt:t.doneAt, assignee:t.assignee, due:t.due, repeat:t.repeat, root:t.root, remindMin:t.remindMin, special:!!t.special, note:t.note||"", photoId:t.photoId||"", deletedAt:t.deletedAt||0, mode:t.mode||"", start:t.start||0, allDay:!!t.allDay, pinDay:t.pinDay||"", cat:t.cat||"", subs:t.subs||[], listId:t.listId||""}; }
   function log(type, text){
     if(scope==="private") return;
-    var a = {type:type, text:text, by:me||"", at:Date.now(), listId:activeList};
-    acts.unshift(a); acts = acts.slice(0,20); renderFeed();
-    if(actCol) actCol.doc(uid()).set(a).catch(function(){});
+    var a = {id:uid(), type:type, text:text, by:me||"", at:Date.now(), listId:activeList};
+    acts.unshift(a); acts = acts.slice(0,200); renderFeed();
+    if(actCol) actCol.doc(a.id).set({type:a.type, text:a.text, by:a.by, at:a.at, listId:a.listId}).catch(function(){});
   }
   function add(text, assignee, due, repeat, remind, special, silent, tm, cat){
     var t = {id:uid(), scope:scope, text:text, done:false, createdAt:Date.now(), createdBy:me||"", doneBy:"", doneAt:0,
@@ -1539,8 +1556,8 @@
     purgeOld("wish"); renderAll(); resolveNames();
   }
   function onActs(snap){
-    acts = docsOf(snap).map(function(d){ var x=dataOf(d); return {type:x.type, text:String(x.text||""), by:x.by||"", at:x.at||0, listId:x.listId||""}; })
-      .sort(function(a,b){return b.at-a.at}).slice(0,20);
+    acts = docsOf(snap).map(function(d){ var x=dataOf(d); return {id:d.id, type:x.type, text:String(x.text||""), by:x.by||"", at:x.at||0, listId:x.listId||""}; })
+      .sort(function(a,b){return b.at-a.at}).slice(0,200);
     renderFeed(); resolveNames();
   }
   function onMembers(snap){

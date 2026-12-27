@@ -402,7 +402,7 @@
   var $ = function(id){return document.getElementById(id)};
   function uid(){ return "t" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
   function safeId(x){ return String(x).replace(/[^A-Za-z0-9_-]/g, "_"); }
-  function nameOf(id){ return !id ? "" : (id === me ? "我" : (names[id] || "队友")); }
+  function nameOf(id){ return !id ? "" : (id === "__all" ? "一起做" : id === me ? "我" : (names[id] || "队友")); }
   function arrOf(sc){ return sc==="private" ? ptasks : sc==="wish" ? wishes : tasks; }
   function trashOf(sc){ return sc==="private" ? trashP : sc==="wish" ? trashW : trashS; }
   function cur(){
@@ -444,7 +444,7 @@
   async function resolveNames(){
     if(!userCap) return;
     var ids = {};
-    tasks.forEach(function(t){ [t.createdBy,t.doneBy,t.assignee].forEach(function(x){ if(x) ids[x]=1; }); });
+    tasks.forEach(function(t){ [t.createdBy,t.doneBy,t.assignee].forEach(function(x){ if(x && x!=="__all") ids[x]=1; }); });
     allMembers.forEach(function(m){ ids[m.id]=1; });
     acts.forEach(function(a){ if(a.by) ids[a.by]=1; });
     comments.forEach(function(c){ if(c.by) ids[c.by]=1; });
@@ -498,6 +498,7 @@
   var AVC = ["#e0a458","#d9708a","#5b8bd9","#7a68c9","#4fa37a","#c9694e"];
   function avatar(id){
     var e = document.createElement("span"); e.className = "av";
+    if(id==="__all"){ e.textContent = "👥"; e.style.background = "#e8eefc"; return e; }
     var n = nameOf(id) || "?"; e.textContent = n.charAt(0).toUpperCase();
     var h = 0; String(id).split("").forEach(function(c){ h = (h*31 + c.charCodeAt(0)) >>> 0; });
     e.style.background = AVC[h % AVC.length]; return e;
@@ -518,6 +519,7 @@
     var sel = $("assignee"), v = sel.value;
     sel.textContent = "";
     var o0 = document.createElement("option"); o0.value=""; o0.textContent="未分配"; sel.appendChild(o0);
+    var oa = document.createElement("option"); oa.value="__all"; oa.textContent="👥 一起做"; sel.appendChild(oa);
     members.forEach(function(m){ var o=document.createElement("option"); o.value=m; o.textContent=nameOf(m) + (memRole[m]==="owner" ? "(创建者)" : ""); sel.appendChild(o); });
     sel.value = v;
   }
@@ -585,7 +587,7 @@
     var shown = cur().filter(function(t){
       if((filter==="open" || filter==="all" || filter==="mine") && t.done) return false;
       if(filter==="done" && !t.done) return false;
-      if(filter==="mine" && scope==="shared" && !(t.assignee===me && me)) return false;
+      if(filter==="mine" && scope==="shared" && !((t.assignee===me && me) || t.assignee==="__all")) return false;
       if(catFilter && t.cat!==catFilter) return false;
       if(q && (t.text+" "+(t.subs||[]).map(function(z){return z.t}).join(" ")).toLowerCase().indexOf(q) < 0) return false;
       return true;
@@ -809,7 +811,7 @@
     var now = Date.now();
     tasks.concat(ptasks).forEach(function(t){
       if(t.done || !t.due) return;
-      if(t.scope!=="private" && t.assignee && t.assignee!==me) return;
+      if(t.scope!=="private" && t.assignee && t.assignee!==me && t.assignee!=="__all") return;
       if(t.mode==="range" || t.allDay){
         if(t.due < now) toast("over"+t.id, "已逾期:"+t.text);
         else if(matchesToday(t)) toast("day"+t.id+dayKey(now), "今天要做:"+t.text);
@@ -993,7 +995,7 @@
     tasks.forEach(function(t){
       if(!matchesToday(t)) return;
       if(t.done && !(t.doneAt >= t0)) return;
-      if(onlyMine && t.assignee && t.assignee!==me) return;
+      if(onlyMine && t.assignee && t.assignee!==me && t.assignee!=="__all") return;
       out.push(t);
     });
     ptasks.forEach(function(t){
@@ -1227,7 +1229,7 @@
   }
   async function exportIcs(){
     if(!dl){ $("note").textContent = "当前环境不支持导出文件。"; return; }
-    var list = cur().filter(function(t){ return scope!=="shared" || !t.assignee || t.assignee===me; });
+    var list = cur().filter(function(t){ return scope!=="shared" || !t.assignee || t.assignee===me || t.assignee==="__all"; });
     var withDue = list.filter(function(t){ return t.due && !t.done; });
     if(!withDue.length){ $("note").textContent = "没有设置了时间的未完成任务可以导出。"; return; }
     try{
@@ -1358,7 +1360,7 @@
   }
   function parseQuick(raw, noDate){
     var txt = raw, out = {text:"", due:0, assignee:"", repeat:"", special:false, mode:"", start:0, allDay:false};
-    txt = txt.replace(/@(\S+)/, function(m, nm){ var id = findMember(nm); if(id){ out.assignee = id; return " "; } return m; });
+    txt = txt.replace(/@(\S+)/, function(m, nm){ if(nm==="一起" || nm==="一起做" || nm==="我们"){ out.assignee = "__all"; return " "; } var id = findMember(nm); if(id){ out.assignee = id; return " "; } return m; });
     var base = null, wdRepeat = null, dom = null;
     txt = txt.replace(/每(天|日)/, function(){ out.repeat="day"; return " "; });
     txt = txt.replace(/每年/, function(){ out.repeat="year"; return " "; });
@@ -1519,7 +1521,7 @@
     purgeOld("shared");
     if(!firstTasks){
       tasks.forEach(function(t){
-        if(!prev[t.id] && t.createdBy!==me && t.assignee && t.assignee===me)
+        if(!prev[t.id] && t.createdBy!==me && (t.assignee===me || t.assignee==="__all"))
           toast("new"+t.id, nameOf(t.createdBy)+" 给你加了新任务:"+t.text);
       });
     }
@@ -1972,7 +1974,7 @@
       comments.forEach(function(c){
         if(prev[c.id] || c.by===me) return;
         var t = tasks.filter(function(x){return x.id===c.taskId})[0];
-        if(t && (t.assignee===me || t.createdBy===me))
+        if(t && (t.assignee===me || t.assignee==="__all" || t.createdBy===me))
           toast("c"+c.id, c.kind==="nudge" ? nameOf(c.by)+" 催你:"+t.text : nameOf(c.by)+" 在「"+t.text+"」留言:"+c.text);
       });
     }

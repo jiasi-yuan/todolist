@@ -610,8 +610,12 @@
       if(t.cat && CATS[t.cat]){ var ct = document.createElement("span"); ct.className = "tag"; ct.style.background = CATS[t.cat].c + "26"; ct.style.color = CATS[t.cat].c; ct.textContent = CATS[t.cat].i + " " + CATS[t.cat].n; tags.appendChild(ct); }
       if(t.assignee){ var a = document.createElement("span"); a.className = "tag av2"; a.appendChild(avatar(t.assignee)); a.appendChild(document.createTextNode(nameOf(t.assignee))); tags.appendChild(a); }
       else if(isS && !t.done && me){
-        var cl = document.createElement("button"); cl.type="button"; cl.className="tagbtn"; cl.textContent="我来做"; cl.title="把这件事分给自己";
-        cl.addEventListener("click", function(){ claim(t); }); tags.appendChild(cl);
+        var others = members.filter(function(m){ return m!==me; });
+        [["我来做", me, "把这件事分给自己"], ["对方来做", "__other", "把这件事分给对方"], ["一起做", "__all", "两个人一起做"]].forEach(function(z){
+          if(z[1]==="__other" && !others.length) return;
+          var cl = document.createElement("button"); cl.type="button"; cl.className="tagbtn"; cl.textContent=z[0]; cl.title=z[2];
+          cl.addEventListener("click", function(){ assignTo(t, z[1]); }); tags.appendChild(cl);
+        });
       }
       if(t.due) tags.appendChild(timeTag(t, now));
       if(t.mode==="range" && !t.done){ var ck = document.createElement("span"); ck.className = "tag due"; ck.textContent = "已打卡 "+checkCount(t)+"/"+rangeDays(t); tags.appendChild(ck); }
@@ -742,7 +746,7 @@
     mine.forEach(function(a){
       var row = document.createElement("div");
       var l = document.createElement("span");
-      var verb = a.type==="add" ? "添加了" : a.type==="done" ? "完成了" : a.type==="undone" ? "重新打开了" : a.type==="claim" ? "认领了" : a.type==="checkin" ? "今天打卡了" : "删除了";
+      var verb = a.type==="add" ? "添加了" : a.type==="done" ? "完成了" : a.type==="undone" ? "重新打开了" : a.type==="claim" ? "认领了" : a.type==="assign" ? "安排了" : a.type==="checkin" ? "今天打卡了" : "删除了";
       l.textContent = nameOf(a.by) + verb + "「" + a.text + "」";
       var t = document.createElement("span"); t.className="t"; t.textContent=fmtAgo(a.at);
       var x = document.createElement("button"); x.type = "button"; x.className = "tagbtn"; x.textContent = "✕"; x.title = "删除这条动态"; x.style.marginLeft = "6px";
@@ -881,12 +885,21 @@
     renderAll();
     log(done ? "done" : "undone", t.text);
   }
-  function claim(t){
+  function assignTo(t, who){
     if(!me) return;
-    t.assignee = me; renderList();
-    if(col) col.doc(t.id).update({assignee:me}).catch(fail);
-    log("claim", t.text);
+    if(who==="__other"){
+      var others = members.filter(function(m){ return m!==me; });
+      if(others.length>1){
+        showModal("这件事分给谁?", others.map(function(m){ return {cls:"ok", label:nameOf(m), fn:function(){ hideModal(); assignTo(t, m); }}; }).concat([{cls:"no", label:"取消", fn:hideModal}]));
+        return;
+      }
+      who = others[0]; if(!who) return;
+    }
+    t.assignee = who; renderList();
+    if(col) col.doc(t.id).update({assignee:who}).catch(fail);
+    if(who===me) log("claim", t.text); else log("assign", (who==="__all" ? "一起做:" : nameOf(who)+"来做:") + t.text);
   }
+  function claim(t){ assignTo(t, me); }
   function remove(t){
     var arr = arrOf(t.scope), i = arr.indexOf(t); if(i>=0) arr.splice(i,1);
     t.deletedAt = Date.now(); trashOf(t.scope).push(t);
